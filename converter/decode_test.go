@@ -2,29 +2,31 @@ package converter
 
 import (
 	"encoding/json"
-	"github.com/stretchr/testify/assert"
+	"reflect"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 //revive:disable:cognitive-complexity
 func TestUnmarshalJsonStringAndArrayToArray(t *testing.T) {
 	var testcases = []struct {
-		in        string
-		out       jsonStatements
-		errString string
+		in  string
+		out jsonStatements
+		err error
 	}{
 		// behaving as an array
-		{`[]`, jsonStatements{}, ""},
-		{`[{"Sid":"helloworld"}]`, jsonStatements{jsonStatement{Sid: "helloworld"}}, ""},
+		{`[]`, jsonStatements{}, nil},
+		{`[{"Sid":"helloworld"}]`, jsonStatements{jsonStatement{Sid: "helloworld"}}, nil},
 
 		// behaving as an array - errors
-		{`[{"Sid":"helloworld"}`, nil, "unexpected end of JSON input"},
-		{`["helloworld"]`, nil, "json: cannot unmarshal string into Go value of type converter.jsonStatement"},
+		{`[{"Sid":"helloworld"}`, nil, &json.SyntaxError{}},
+		{`["helloworld"]`, nil, &json.UnmarshalTypeError{Type: reflect.TypeOf(jsonStatement{})}},
 
 		// behaving as a single statement
-		{`{"Sid":"helloworld"}`, jsonStatements{jsonStatement{Sid: "helloworld"}}, ""},
+		{`{"Sid":"helloworld"}`, jsonStatements{jsonStatement{Sid: "helloworld"}}, nil},
 		// behaving as a single statement - errors
-		{`{"Sid":42}`, nil, "json: cannot unmarshal number into Go struct field jsonStatement.Sid of type string"},
+		{`{"Sid":42}`, nil, &json.UnmarshalTypeError{Type: reflect.TypeOf("")}},
 	}
 
 	for _, testcase := range testcases {
@@ -32,12 +34,21 @@ func TestUnmarshalJsonStringAndArrayToArray(t *testing.T) {
 			var out jsonStatements
 			err := json.Unmarshal([]byte(testcase.in), &out)
 
-			if testcase.errString != "" {
-				assert.EqualError(t, err, testcase.errString)
-			} else if err != nil {
-				t.Fatal(err)
-			} else {
-				assert.Equal(t, testcase.out, out)
+			switch expected := testcase.err.(type) {
+			case nil:
+				if assert.NoError(t, err) {
+					assert.Equal(t, testcase.out, out)
+				}
+			case *json.SyntaxError:
+				var syntaxErr *json.SyntaxError
+				assert.ErrorAs(t, err, &syntaxErr)
+			case *json.UnmarshalTypeError:
+				var typeErr *json.UnmarshalTypeError
+				if assert.ErrorAs(t, err, &typeErr) {
+					assert.Equal(t, expected.Type, typeErr.Type)
+				}
+			default:
+				t.Fatalf("unsupported expected error type: %T", expected)
 			}
 		})
 	}
